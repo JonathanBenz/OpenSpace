@@ -50,6 +50,12 @@ struct DataMapping {
     std::optional<std::string> xColumnName;
     std::optional<std::string> yColumnName;
     std::optional<std::string> zColumnName;
+
+    std::optional<std::string> vxColumnName;
+    std::optional<std::string> vyColumnName;
+    std::optional<std::string> vzColumnName;
+    std::optional<std::string> speedColumnName;
+
     std::optional<std::string> nameColumn;
     std::optional<std::string> textureColumn;
 
@@ -78,6 +84,16 @@ bool isColumnX(const std::string& c, const std::optional<DataMapping>& mapping);
 bool isColumnY(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping);
+
+bool isVelocityColumn(const std::string& c, const std::optional<DataMapping>& mapping);
+
+bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping);
+
+bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping);
+
+bool isVelocityColumnZ(const std::string& c, const std::optional<DataMapping>& mapping);
+
+bool isSpeedColumn(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isNameColumn(const std::string& c, const std::optional<DataMapping>& mapping);
 

@@ -43,7 +43,12 @@ namespace {
     constexpr std::string_view DefaultY = "y";
     constexpr std::string_view DefaultZ = "z";
 
+    constexpr std::string_view DefaultVX = "u";
+    constexpr std::string_view DefaultVY = "v";
+    constexpr std::string_view DefaultVZ = "w";
+
     enum class PositionColumn { X, Y, Z };
+    enum class VelocityColumn { VX, VY, VZ };
 
     bool checkPosColumnInternal(PositionColumn columnCase, const std::string& c,
                                 const std::optional<dataloader::DataMapping>& mapping,
@@ -62,6 +67,35 @@ namespace {
                 case PositionColumn::Z:
                     column = mapping->zColumnName.value_or(column);
                     break;
+            }
+        }
+
+        // Per default, allow both lower case and upper case versions of column names
+        if (!mapping.has_value() || !mapping->isCaseSensitive) {
+            column = toLowerCase(column);
+            testColumn = toLowerCase(testColumn);
+        }
+
+        return testColumn == column;
+    }
+
+    bool checkVelocityColumnInternal(VelocityColumn columnCase, const std::string& c,
+        const std::optional<dataloader::DataMapping>& mapping,
+        const std::string_view defaultValue)
+    {
+        std::string testColumn = c;
+        std::string column = std::string(defaultValue);
+        if (mapping.has_value()) {
+            switch (columnCase) {
+            case VelocityColumn::VX:
+                column = mapping->vxColumnName.value_or(column);
+                break;
+            case VelocityColumn::VY:
+                column = mapping->vyColumnName.value_or(column);
+                break;
+            case VelocityColumn::VZ:
+                column = mapping->vzColumnName.value_or(column);
+                break;
             }
         }
 
@@ -114,6 +148,18 @@ namespace {
         // Specifies the column name for the z coordinate.
         std::optional<std::string> z;
 
+        // Specifies the column name for the x velocity.
+        std::optional<std::string> vx;
+
+        // Specifies the column name for the y velocity.
+        std::optional<std::string> vy;
+
+        // Specifies the column name for the z velocity.
+        std::optional<std::string> vz;
+
+        // Specifies the column name for the speed.
+        std::optional<std::string> speed;
+
         // Specifies the column name for the optional name column. Not valid for SPECK
         // files, where the name is given by the comment at the end of each line.
         std::optional<std::string> name;
@@ -162,6 +208,10 @@ DataMapping DataMapping::createFromDictionary(const Dictionary& dictionary) {
         .xColumnName = p.x,
         .yColumnName = p.y,
         .zColumnName = p.z,
+        .vxColumnName = p.vx,
+        .vyColumnName = p.vy,
+        .vzColumnName = p.vz,
+        .speedColumnName = p.speed,
         .nameColumn = p.name,
         .textureColumn = p.textureColumn,
         .textureMap = p.textureMapFile,
@@ -198,6 +248,10 @@ bool DataMapping::checkIfAllProvidedColumnsExist(
     hasAll &= checkColumnIsOk(xColumnName, "X");
     hasAll &= checkColumnIsOk(yColumnName, "Y");
     hasAll &= checkColumnIsOk(zColumnName, "Z");
+    hasAll &= checkColumnIsOk(vxColumnName, "Vx");
+    hasAll &= checkColumnIsOk(vyColumnName, "Vy");
+    hasAll &= checkColumnIsOk(vzColumnName, "Vz");
+    hasAll &= checkColumnIsOk(speedColumnName, "Speed");
     hasAll &= checkColumnIsOk(nameColumn, "Name");
     hasAll &= checkColumnIsOk(textureColumn, "Texture");
     return hasAll;
@@ -211,10 +265,14 @@ std::string generateHashString(const DataMapping& dm) {
     unsigned int excludeColumnsHash = hashCRC32(a);
 
     return std::format(
-        "DM|{}|{}|{}|{}|{}|{}|{}|{}",
+        "DM|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         dm.xColumnName.value_or(""),
         dm.yColumnName.value_or(""),
         dm.zColumnName.value_or(""),
+        dm.vxColumnName.value_or(""),
+        dm.vyColumnName.value_or(""),
+        dm.vzColumnName.value_or(""),
+        dm.speedColumnName.value_or(""),
         dm.nameColumn.value_or(""),
         dm.textureColumn.value_or(""),
         dm.missingDataValue.has_value() ? to_string(*dm.missingDataValue) : "",
@@ -237,6 +295,29 @@ bool isColumnY(const std::string& c, const std::optional<DataMapping>& mapping) 
 
 bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) {
     return checkPosColumnInternal(PositionColumn::Z, c, mapping, DefaultZ);
+}
+
+bool isVelocityColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
+    return isVelocityColumnX(c, mapping) || isVelocityColumnY(c, mapping) || isVelocityColumnZ(c, mapping);
+}
+
+bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping) {
+    return checkVelocityColumnInternal(VelocityColumn::VX, c, mapping, DefaultVX);
+}
+
+bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping) {
+    return checkVelocityColumnInternal(VelocityColumn::VY, c, mapping, DefaultVY);
+}
+
+bool isVelocityColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) {
+    return checkVelocityColumnInternal(VelocityColumn::VZ, c, mapping, DefaultVZ);
+}
+
+bool isSpeedColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
+    if (!mapping.has_value() || !mapping->speedColumnName.has_value()) {
+        return false;
+    }
+    return isSameStringColumn(c, *mapping->speedColumnName, mapping->isCaseSensitive);
 }
 
 bool isNameColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
