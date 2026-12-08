@@ -111,9 +111,15 @@ namespace {
     bool isSameStringColumn(const std::string& left, const std::string& right,
                             bool isCaseSensitive)
     {
-        std::string l = isCaseSensitive ? toLowerCase(left) : left;
-        std::string r = isCaseSensitive ? toLowerCase(right) : right;
-        return (l == r);
+        if (isCaseSensitive) {
+            return left == right;
+        }
+
+        const auto caseInsensitiveEqual = [](unsigned char a, unsigned char b) {
+            return std::tolower(a) == std::tolower(b);
+            };
+
+        return std::ranges::equal(left, right, caseInsensitiveEqual);
     }
 
     bool containsColumn(const std::string& c, const std::vector<std::string>& columns,
