@@ -85,8 +85,6 @@ bool isColumnY(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping);
 
-bool isVelocityColumn(const std::string& c, const std::optional<DataMapping>& mapping);
-
 bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping);

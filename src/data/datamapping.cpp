@@ -48,7 +48,6 @@ namespace {
     constexpr std::string_view DefaultVZ = "w";
 
     enum class PositionColumn { X, Y, Z };
-    enum class VelocityColumn { VX, VY, VZ };
 
     bool checkPosColumnInternal(PositionColumn columnCase, const std::string& c,
                                 const std::optional<dataloader::DataMapping>& mapping,
@@ -67,35 +66,6 @@ namespace {
                 case PositionColumn::Z:
                     column = mapping->zColumnName.value_or(column);
                     break;
-            }
-        }
-
-        // Per default, allow both lower case and upper case versions of column names
-        if (!mapping.has_value() || !mapping->isCaseSensitive) {
-            column = toLowerCase(column);
-            testColumn = toLowerCase(testColumn);
-        }
-
-        return testColumn == column;
-    }
-
-    bool checkVelocityColumnInternal(VelocityColumn columnCase, const std::string& c,
-        const std::optional<dataloader::DataMapping>& mapping,
-        const std::string_view defaultValue)
-    {
-        std::string testColumn = c;
-        std::string column = std::string(defaultValue);
-        if (mapping.has_value()) {
-            switch (columnCase) {
-            case VelocityColumn::VX:
-                column = mapping->vxColumnName.value_or(column);
-                break;
-            case VelocityColumn::VY:
-                column = mapping->vyColumnName.value_or(column);
-                break;
-            case VelocityColumn::VZ:
-                column = mapping->vzColumnName.value_or(column);
-                break;
             }
         }
 
@@ -303,20 +273,25 @@ bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) 
     return checkPosColumnInternal(PositionColumn::Z, c, mapping, DefaultZ);
 }
 
-bool isVelocityColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
-    return isVelocityColumnX(c, mapping) || isVelocityColumnY(c, mapping) || isVelocityColumnZ(c, mapping);
-}
-
 bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping) {
-    return checkVelocityColumnInternal(VelocityColumn::VX, c, mapping, DefaultVX);
+    if (!mapping.has_value() || !mapping->vxColumnName.has_value()) {
+        return false;
+    }
+    return isSameStringColumn(c, *mapping->vxColumnName, mapping->isCaseSensitive);
 }
 
 bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping) {
-    return checkVelocityColumnInternal(VelocityColumn::VY, c, mapping, DefaultVY);
+    if (!mapping.has_value() || !mapping->vyColumnName.has_value()) {
+        return false;
+    }
+    return isSameStringColumn(c, *mapping->vyColumnName, mapping->isCaseSensitive);
 }
 
 bool isVelocityColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) {
-    return checkVelocityColumnInternal(VelocityColumn::VZ, c, mapping, DefaultVZ);
+    if (!mapping.has_value() || !mapping->vzColumnName.has_value()) {
+        return false;
+    }
+    return isSameStringColumn(c, *mapping->vzColumnName, mapping->isCaseSensitive);
 }
 
 bool isSpeedColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
