@@ -43,10 +43,6 @@ namespace {
     constexpr std::string_view DefaultY = "y";
     constexpr std::string_view DefaultZ = "z";
 
-    constexpr std::string_view DefaultVX = "u";
-    constexpr std::string_view DefaultVY = "v";
-    constexpr std::string_view DefaultVZ = "w";
-
     enum class PositionColumn { X, Y, Z };
 
     bool checkPosColumnInternal(PositionColumn columnCase, const std::string& c,
@@ -78,7 +74,7 @@ namespace {
         return testColumn == column;
     }
 
-    bool isSameStringColumn(const std::string& left, const std::string& right,
+    bool isSameStringColumn(std::string_view left, std::string_view right,
                             bool isCaseSensitive)
     {
         if (isCaseSensitive) {
@@ -87,7 +83,7 @@ namespace {
 
         const auto caseInsensitiveEqual = [](unsigned char a, unsigned char b) {
             return std::tolower(a) == std::tolower(b);
-            };
+        };
 
         return std::ranges::equal(left, right, caseInsensitiveEqual);
     }
@@ -162,6 +158,20 @@ namespace {
         // data columns.
         std::optional<float> missingDataValue;
 
+        //If this setting is enabled and the loaded data file contains velocity
+        // information for the stars, that information is used to move the stars’
+        // position with progressing to show their proper motion through space.
+        std::optional<bool> useProperMotion;
+
+        // This value defines the epoch for the positions provided in the data file in
+        // J2000 seconds. This value is only needed if UseProperMotion is enabled as
+        // well, in which case it determines the epoch at which the position of the star
+        // starts. This means that if the time in the application is at the epoch, the
+        // stars will be exactly at their determined position without any velocity-based
+        // offset. If this value is not specified, 2000-01-01 12:00:00 will be used as
+        // the epoch instead.
+        std::optional<double> properMotionEpoch;
+
         // A list of column names, of columns that will not be loaded into the dataset.
         // Note that not all data formats support this. E.g. SPECK files do not.
         std::optional<std::vector<std::string>> excludeColumns;
@@ -194,6 +204,8 @@ DataMapping DataMapping::createFromDictionary(const Dictionary& dictionary) {
         .missingDataValue = p.missingDataValue,
     };
     result.isCaseSensitive = p.caseSensitive.value_or(result.isCaseSensitive);
+    result.properMotionEpoch = p.properMotionEpoch.value_or(result.properMotionEpoch);
+    result.usingProperMotion = p.useProperMotion.value_or(result.usingProperMotion);
     result.excludeColumns = p.excludeColumns.value_or(result.excludeColumns);
     return result;
 }
@@ -233,6 +245,10 @@ bool DataMapping::checkIfAllProvidedColumnsExist(
     return hasAll;
 }
 
+bool DataMapping::matchesColumnName(const std::string& left, const std::string& right) const {
+    return isSameStringColumn(left, right, isCaseSensitive);
+}
+
 std::string generateHashString(const DataMapping& dm) {
     std::string a;
     for (const std::string_view c : dm.excludeColumns) {
@@ -241,7 +257,7 @@ std::string generateHashString(const DataMapping& dm) {
     unsigned int excludeColumnsHash = hashCRC32(a);
 
     return std::format(
-        "DM|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "DM|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         dm.xColumnName.value_or(""),
         dm.yColumnName.value_or(""),
         dm.zColumnName.value_or(""),
@@ -252,6 +268,8 @@ std::string generateHashString(const DataMapping& dm) {
         dm.nameColumn.value_or(""),
         dm.textureColumn.value_or(""),
         dm.missingDataValue.has_value() ? to_string(*dm.missingDataValue) : "",
+        dm.properMotionEpoch,
+        dm.usingProperMotion ? 1 : 0,
         dm.isCaseSensitive ? 1 : 0,
         excludeColumnsHash
     );
@@ -271,34 +289,6 @@ bool isColumnY(const std::string& c, const std::optional<DataMapping>& mapping) 
 
 bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) {
     return checkPosColumnInternal(PositionColumn::Z, c, mapping, DefaultZ);
-}
-
-bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping) {
-    if (!mapping.has_value() || !mapping->vxColumnName.has_value()) {
-        return false;
-    }
-    return isSameStringColumn(c, *mapping->vxColumnName, mapping->isCaseSensitive);
-}
-
-bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping) {
-    if (!mapping.has_value() || !mapping->vyColumnName.has_value()) {
-        return false;
-    }
-    return isSameStringColumn(c, *mapping->vyColumnName, mapping->isCaseSensitive);
-}
-
-bool isVelocityColumnZ(const std::string& c, const std::optional<DataMapping>& mapping) {
-    if (!mapping.has_value() || !mapping->vzColumnName.has_value()) {
-        return false;
-    }
-    return isSameStringColumn(c, *mapping->vzColumnName, mapping->isCaseSensitive);
-}
-
-bool isSpeedColumn(const std::string& c, const std::optional<DataMapping>& mapping) {
-    if (!mapping.has_value() || !mapping->speedColumnName.has_value()) {
-        return false;
-    }
-    return isSameStringColumn(c, *mapping->speedColumnName, mapping->isCaseSensitive);
 }
 
 bool isNameColumn(const std::string& c, const std::optional<DataMapping>& mapping) {

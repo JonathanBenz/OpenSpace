@@ -64,6 +64,16 @@ namespace {
         Bottom
     };
 
+    struct VelocityVBOLayout {
+        float vx;
+        float vy;
+        float vz;
+    };
+
+    struct SpeedVBOLayout {
+        float speed;
+    };
+
     constexpr BoolPropertyInfo TextureEnabledInfo = {
         .identifier = "Enabled",
         .name = "Enabled",
@@ -990,6 +1000,7 @@ void RenderablePointCloud::loadDataset() {
     }
 
     resolvePointColorIndices();
+    resolveVelocityIndices();
 
     if (_hasColorMapFile) {
         _colorSettings.colorMapping->initialize(_dataset, _useCaching);
@@ -1027,6 +1038,38 @@ void RenderablePointCloud::resolvePointColorIndices() {
     const bool hasColors = hasPointColorData();
     _colorSettings.hasPointColorData = hasColors;
     _colorSettings.pointColor.setReadOnly(hasColors);
+}
+
+void RenderablePointCloud::resolveVelocityIndices() {
+    std::ranges::fill(_velocityIndices, -1);
+    _speedIndex = -1;
+
+    if (_dataset.isEmpty()) {
+        return;
+    }
+
+    auto resolveColumn = [this](const std::optional<std::string>& columnName) {
+        if (!columnName.has_value()) {
+            return -1;
+        }
+
+        for (const dataloader::Dataset::Variable& v : _dataset.variables) {
+            if (_dataMapping.matchesColumnName(v.name, *columnName)) {
+                return v.index;
+            }
+        }
+
+        LWARNING(std::format(
+            "Could not find the column '{}' in the dataset '{}'.",
+            *columnName, _dataFile.filename().string()
+        ));
+        return -1;
+    };
+
+    _velocityIndices[0] = resolveColumn(_dataMapping.vxColumnName);
+    _velocityIndices[1] = resolveColumn(_dataMapping.vyColumnName);
+    _velocityIndices[2] = resolveColumn(_dataMapping.vzColumnName);
+    _speedIndex = resolveColumn(_dataMapping.speedColumnName);
 }
 
 void RenderablePointCloud::onFilePropertyChanged() {
@@ -1098,6 +1141,8 @@ void RenderablePointCloud::initializeGL() {
 void RenderablePointCloud::deinitializeGL() {
     glDeleteVertexArrays(1, &_vao);
     glDeleteBuffers(1, &_vbo);
+    glDeleteBuffers(1, &_velocityVbo);
+    glDeleteBuffers(1, &_speedVbo);
 
     deinitializeShaders();
 
@@ -1117,8 +1162,13 @@ void RenderablePointCloud::initializeShadersAndGlExtras() {
         }
     );
 
-    glCreateVertexArrays(1, &_vao);
     glCreateBuffers(1, &_vbo);
+    glCreateBuffers(1, &_velocityVbo);
+    glCreateBuffers(1, &_speedVbo);
+
+    glCreateVertexArrays(1, &_vao);
+    glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, sizeof(VelocityVBOLayout));
+    glVertexArrayVertexBuffer(_vao, 2, _speedVbo, 0, sizeof(SpeedVBOLayout));
 }
 
 void RenderablePointCloud::deinitializeShaders() {
@@ -1520,6 +1570,14 @@ void RenderablePointCloud::renderPoints(const RenderData& data,
 
     _program->setUniform(_uniformCache.useTextureAlpha, _texture.useAlphaChannel);
 
+    _program->setUniform(_uniformCache.useProperMotion, _dataMapping.usingProperMotion);
+    if (_dataMapping.usingProperMotion) {
+        const double epoch = _dataMapping.properMotionEpoch;
+        const double curr = static_cast<double>(data.time.j2000Seconds());
+        const double diffTime = curr - epoch;
+        _program->setUniform(_uniformCache.diffTime, static_cast<float>(diffTime));
+    }
+
     setExtraUniforms();
 
     glBindVertexArray(_vao);
@@ -1666,18 +1724,18 @@ int RenderablePointCloud::nAttributesPerPoint() const {
 }
 
 int RenderablePointCloud::bufferVertexAttribute(const std::string& name, GLint nValues,
-                                                int nAttributesPerPoint, int offset) const
+                                                int offset, int bindingIndex) const
 {
     GLint attrib = _program->attributeLocation(name);
+
+    if (attrib == GL_INVALID_INDEX) {
+        return offset + nValues;
+    }
+
     glEnableVertexArrayAttrib(_vao, attrib);
-    glVertexAttribPointer(
-        attrib,
-        nValues,
-        GL_FLOAT,
-        GL_FALSE,
-        nAttributesPerPoint * sizeof(float),
-        reinterpret_cast<void*>(offset * sizeof(float))
-    );
+    glVertexArrayAttribFormat(_vao, attrib, nValues, GL_FLOAT, GL_FALSE, offset * sizeof(float));
+    glVertexArrayAttribBinding(_vao, attrib, bindingIndex);
+    //nAttributesPerPoint * sizeof(float),
 
     return offset + nValues;
 }
@@ -1699,29 +1757,29 @@ void RenderablePointCloud::updateBufferData() {
     glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     glNamedBufferData(_vbo, size * sizeof(float), slice.data(), GL_STATIC_DRAW);
 
-    const int attibsPerPoint = nAttributesPerPoint();
+    const int attribsPerPoint = nAttributesPerPoint();
     int offset = 0;
 
-    offset = bufferVertexAttribute("in_position", 3, attibsPerPoint, offset);
+    offset = bufferVertexAttribute("in_position", 3, attribsPerPoint, offset);
 
     if (hasColorData()) {
-        offset = bufferVertexAttribute("in_colorParameter", 1, attibsPerPoint, offset);
+        offset = bufferVertexAttribute("in_colorParameter", 1, attribsPerPoint, offset);
     }
 
     if (hasPointColorData()) {
-        offset = bufferVertexAttribute("in_pointColor", 3, attibsPerPoint, offset);
+        offset = bufferVertexAttribute("in_pointColor", 3, attribsPerPoint, offset);
     }
 
     if (hasSizeData()) {
-        offset = bufferVertexAttribute("in_scalingParameter", 1, attibsPerPoint, offset);
+        offset = bufferVertexAttribute("in_scalingParameter", 1, attribsPerPoint, offset);
     }
 
     if (useOrientationData()) {
-        offset = bufferVertexAttribute("in_orientation", 4, attibsPerPoint, offset);
+        offset = bufferVertexAttribute("in_orientation", 4, attribsPerPoint, offset);
     }
 
     if (_hasSpriteTexture) {
-        offset = bufferVertexAttribute("in_textureLayer", 1, attibsPerPoint, offset);
+        offset = bufferVertexAttribute("in_textureLayer", 1, attribsPerPoint, offset);
     }
 
     glBindVertexArray(0);
@@ -1872,6 +1930,10 @@ void RenderablePointCloud::addOrientationDataForPoint(unsigned int index,
     result.push_back(q.y);
     result.push_back(q.z);
     result.push_back(q.w);
+}
+
+void RenderablePointCloud::addVelocityAndSpeedDataForPoint(unsigned int index, std::vector<float>& result) const
+{
 }
 
 std::vector<float> RenderablePointCloud::createDataSlice() {

@@ -62,6 +62,7 @@ protected:
     int nAttributesPerPoint() const override;
 
     bool useSplineInterpolation() const;
+    bool useVelocity() const;
 
     /**
      * Create the rendering data for the positions for the point with the given index

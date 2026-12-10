@@ -47,6 +47,8 @@ struct DataMapping {
 
     bool checkIfAllProvidedColumnsExist(const std::vector<std::string>& columns) const;
 
+    bool matchesColumnName(const std::string& left, const std::string& right) const;
+
     std::optional<std::string> xColumnName;
     std::optional<std::string> yColumnName;
     std::optional<std::string> zColumnName;
@@ -62,6 +64,9 @@ struct DataMapping {
     std::optional<std::filesystem::path> textureMap;
 
     std::optional<float> missingDataValue;
+
+    double properMotionEpoch = 0.0;
+    bool usingProperMotion = false;
 
     bool isCaseSensitive = false;
 
@@ -84,14 +89,6 @@ bool isColumnX(const std::string& c, const std::optional<DataMapping>& mapping);
 bool isColumnY(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isColumnZ(const std::string& c, const std::optional<DataMapping>& mapping);
-
-bool isVelocityColumnX(const std::string& c, const std::optional<DataMapping>& mapping);
-
-bool isVelocityColumnY(const std::string& c, const std::optional<DataMapping>& mapping);
-
-bool isVelocityColumnZ(const std::string& c, const std::optional<DataMapping>& mapping);
-
-bool isSpeedColumn(const std::string& c, const std::optional<DataMapping>& mapping);
 
 bool isNameColumn(const std::string& c, const std::optional<DataMapping>& mapping);
 

@@ -106,7 +106,7 @@ protected:
      * \return The updated offset after this attribute is added
      */
     int bufferVertexAttribute(const std::string& name, GLint nValues,
-        int nAttributesPerPoint, int offset) const;
+        int offset, int bindingIndex) const;
 
     virtual void updateBufferData();
     void updateSpriteTexture();
@@ -145,6 +145,11 @@ protected:
     void resolvePointColorIndices();
 
     /**
+    * Resolve the data column indices for the configured velocity (x,y,z) and speed columns.
+    */
+    void resolveVelocityIndices();
+
+    /**
      * Callback for changes to the File property. Reloading the dataset is deferred until
      * after initialize() has run.
      */
@@ -155,6 +160,8 @@ protected:
     virtual void addColorAndSizeDataForPoint(unsigned int index,
         std::vector<float>& result) const;
     virtual void addOrientationDataForPoint(unsigned int index,
+        std::vector<float>& result) const;
+    virtual void addVelocityAndSpeedDataForPoint(unsigned int index,
         std::vector<float>& result) const;
 
     std::vector<float> createDataSlice();
@@ -260,7 +267,7 @@ protected:
         hideOutsideRange, enableMaxSizeControl, aboveRangeColor, useAboveRangeColor,
         belowRangeColor, useBelowRangeColor, hasDvarScaling, dvarScaleFactor,
         enableOutline, outlineColor, outlineWeight, outlineStyle, useCmapOutline,
-        aspectRatioScale, useOrientationData, usePointColor
+        aspectRatioScale, useOrientationData, usePointColor, useProperMotion, diffTime
     ) _uniformCache;
 
     std::filesystem::path _dataFile;
@@ -270,6 +277,9 @@ protected:
     bool _pointColorConfigured = false;
     std::array<std::string, 3> _pointColorColumns;
     std::array<int, 3> _pointColorIndices = { -1, -1, -1 };
+
+    std::array<int, 3> _velocityIndices = { -1, -1, -1 };
+    int _speedIndex = -1;
 
     DistanceUnit _unit = DistanceUnit::Parsec;
 
@@ -287,6 +297,8 @@ protected:
 
     GLuint _vao = 0;
     GLuint _vbo = 0;
+    GLuint _velocityVbo = 0;
+    GLuint _speedVbo = 0;
 
     /// List of (unique) loaded textures. The other maps refer to the index in this vector
     std::vector<std::unique_ptr<opengl::Texture>> _textures;
