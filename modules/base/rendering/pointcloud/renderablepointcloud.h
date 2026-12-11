@@ -123,6 +123,8 @@ protected:
 
     bool hasColorData() const;
     bool hasSizeData() const;
+    bool hasVelocityData() const;
+    bool hasSpeedData() const;
     bool hasMultiTextureData() const;
     bool useOrientationData() const;
 
@@ -145,7 +147,7 @@ protected:
     void resolvePointColorIndices();
 
     /**
-    * Resolve the data column indices for the configured velocity (x,y,z) and speed columns.
+    * Resolve the data column indices for the configured velocity and speed columns.
     */
     void resolveVelocityIndices();
 
@@ -161,10 +163,11 @@ protected:
         std::vector<float>& result) const;
     virtual void addOrientationDataForPoint(unsigned int index,
         std::vector<float>& result) const;
-    virtual void addVelocityAndSpeedDataForPoint(unsigned int index,
-        std::vector<float>& result) const;
+    virtual void addVelAndSpeedDataForPoint(unsigned int index,
+        std::vector<float>& velocities, std::vector<float>& speeds) const;
 
     std::vector<float> createDataSlice();
+    virtual void configureAdditionalVBOs(std::vector<unsigned int>& drawOrder) const;
 
     /**
      * A function that subclasses could override to initialize their own textures to

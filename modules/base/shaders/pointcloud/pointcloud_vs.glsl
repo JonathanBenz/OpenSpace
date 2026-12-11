@@ -41,10 +41,13 @@ out Data {
   flat vec3 pointColor;
   flat float scalingParameter;
   flat vec4 orientation; // quaternion
+  flat vec3 velocity;
+  flat float speed;
 } out_data;
 
 uniform int useProperMotion;
 uniform float diffTime;
+
 
 void main() {
   out_data.textureLayer = in_textureLayer;
@@ -52,6 +55,8 @@ void main() {
   out_data.pointColor = in_pointColor;
   out_data.scalingParameter = in_scalingParameter;
   out_data.orientation = in_orientation;
+  out_data.velocity = in_velocity;
+  out_data.speed = in_speed;
 
   if (useProperMotion == 1) {
     // 1000 to get from km/s to m/s
