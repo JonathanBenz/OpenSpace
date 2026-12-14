@@ -329,6 +329,16 @@ protected:
         unsigned int layer;
     };
     std::unordered_map<size_t, TextureId> _textureIndexToArrayMap;
+
+    struct VelocityVBOLayout {
+        float vx;
+        float vy;
+        float vz;
+    };
+
+    struct SpeedVBOLayout {
+        float speed;
+    };
 };
 
 } // namespace openspace

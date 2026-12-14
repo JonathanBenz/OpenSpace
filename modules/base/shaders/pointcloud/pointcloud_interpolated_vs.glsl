@@ -46,17 +46,22 @@ layout(location = 10) in vec4 in_orientation1; // quaternion
 layout(location = 11) in vec3 in_pointColor0;
 layout(location = 12) in vec3 in_pointColor1;
 
+layout(location = 13) in vec3 in_velocity;
+layout(location = 14) in float in_speed;
+
 out Data {
   flat float textureLayer;
   flat float colorParameter;
   flat vec3 pointColor;
   flat float scalingParameter;
   flat vec4 orientation; // quaternion
+  flat vec3 velocity;
+  flat float speed;
 } out_data;
 
 uniform bool useSpline;
+uniform bool scaleByPointSpeed;
 uniform float interpolationValue;
-
 
 float interpolateValue(float v0, float v1, float t) {
   const float Epsilon = 1E-7;
@@ -133,6 +138,8 @@ void main() {
   out_data.pointColor = mix(in_pointColor0, in_pointColor1, t);
   out_data.scalingParameter = interpolateValue(in_scalingParameter0, in_scalingParameter1,
     t);
+  out_data.velocity = in_velocity;
+  out_data.speed = in_speed;
 
   vec3 position = mix(in_position0, in_position1, t);
   if (useSpline) {
@@ -142,5 +149,15 @@ void main() {
 
   out_data.orientation = quaternionSlerp(in_orientation0, in_orientation1, t);
   out_data.textureLayer = in_textureLayer;
+
+  // @TODO: Only have this active when the data is at Step 0. If the data is interpolated,
+  // then proper motion should not affect the points!
+  if (useProperMotion == 1) {
+    // 1000 to get from km/s to m/s
+    dvec3 offsetInParsec = dvec3(in_velocity) * double(diffTime) * 1000.0;
+    vec3 pos = in_position + vec3(offsetInParsec);
+    gl_Position = vec4(pos, 1.0);
+  }
+
   gl_Position = vec4(position, 1.0);
 }

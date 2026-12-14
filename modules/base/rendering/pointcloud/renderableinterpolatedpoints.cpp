@@ -160,6 +160,18 @@ namespace {
         }
     };
 
+    constexpr BoolPropertyInfo ScaleByPointSpeedInfo = {
+        .identifier = "ScaleByPointSpeed",
+        .name = "Scale by point speed",
+        .description = "If enabled, scale the interpolation rate of each point "
+            "according to its speed in the dataset. This only has an effect if the "
+            "DataMappingComponent has either Velocity data or Speed data",
+        .visibility = Visibility::AdvancedUser,
+        .defaults = {
+            .value = false
+        }
+    };
+
     // This is a version of the [RenderablePointCloud](#base_renderable_pointcloud) where
     // the dataset may contain multiple time steps that can be interpolated between. It
     // supports interpolation of both positions and data values used for color mapping
@@ -185,6 +197,8 @@ namespace {
                 [[codegen::Info(InterpolationSpeedInfo), codegen::greater(0.f)]];
 
             std::optional<bool> useSplineInterpolation [[codegen::Info(UseSplineInfo)]];
+
+            std::optional<bool> scaleByPointSpeed [[codegen::Info(ScaleByPointSpeedInfo)]];
         };
         // Initial settings for the interpolation.
         std::optional<Interpolation> interpolation;
@@ -212,6 +226,7 @@ RenderableInterpolatedPoints::Interpolation::Interpolation()
     , interpolateToEnd(InterpolateToEndInfo)
     , interpolateToStart(InterpolateToStartInfo)
     , speed(InterpolationSpeedInfo)
+    , scaleByPointSpeed(ScaleByPointSpeedInfo)
     , useSpline(UseSplineInfo)
 {
     addProperty(value);
@@ -265,6 +280,7 @@ RenderableInterpolatedPoints::Interpolation::Interpolation()
 
     addProperty(nSteps);
     addProperty(useSpline);
+    addProperty(scaleByPointSpeed);
 }
 
 RenderableInterpolatedPoints::RenderableInterpolatedPoints(const Dictionary& dictionary)
@@ -280,6 +296,9 @@ RenderableInterpolatedPoints::RenderableInterpolatedPoints(const Dictionary& dic
         _interpolation.useSpline = p.interpolation->useSplineInterpolation.value_or(
             _interpolation.useSpline
         );
+        _interpolation.scaleByPointSpeed = p.interpolation->scaleByPointSpeed.value_or(
+            _interpolation.scaleByPointSpeed
+        );
     }
 
     _interpolation.value.onChange([this]() {
@@ -293,6 +312,11 @@ RenderableInterpolatedPoints::RenderableInterpolatedPoints(const Dictionary& dic
     });
 
     _interpolation.useSpline.onChange([this]() {
+        _dataIsDirty = true;
+        _shouldReinitializeBufferdata = true;
+    });
+
+    _interpolation.scaleByPointSpeed.onChange([this]() {
         _dataIsDirty = true;
         _shouldReinitializeBufferdata = true;
     });
@@ -363,13 +387,13 @@ void RenderableInterpolatedPoints::deinitializeShaders() {
     _program = nullptr;
 }
 
-// @TODO: Make sure a separate uniformcache is created for these 
 void RenderableInterpolatedPoints::setExtraUniforms() {
     float t0 = computeCurrentLowerValue();
     float t = std::clamp(_interpolation.value - t0, 0.f, 1.f);
 
-    _program->setUniform("interpolationValue", t);
-    _program->setUniform("useSpline", useSplineInterpolation());
+    _program->setUniform(_uniformCacheInterp.interpolationValue, t);
+    _program->setUniform(_uniformCacheInterp.useSpline, useSplineInterpolation());
+    _program->setUniform(_uniformCacheInterp.scaleByPointSpeed, useScaleByPointSpeed());
 }
 
 void RenderableInterpolatedPoints::preUpdate() {
@@ -404,9 +428,9 @@ bool RenderableInterpolatedPoints::useSplineInterpolation() const {
     return _interpolation.useSpline && _interpolation.nSteps > 1;
 }
 
-bool RenderableInterpolatedPoints::useVelocity() const
+bool RenderableInterpolatedPoints::useScaleByPointSpeed() const
 {
-    return false; // Temporary return value
+    return _interpolation.scaleByPointSpeed && (hasVelocityData() || hasSpeedData());
 }
 
 void RenderableInterpolatedPoints::addPositionDataForPoint(unsigned int index,
@@ -524,49 +548,57 @@ void RenderableInterpolatedPoints::initializeBufferData() {
         LDEBUG(std::format("Generating Vertex Buffer Object id '{}'", _vbo));
     }
 
-    const int attribsPerPoint = nAttributesPerPoint();
-    const unsigned int bufferSize = attribsPerPoint * _nDataPoints * sizeof(float);
+    if (_velocityVbo == 0) {
+        glCreateBuffers(1, &_velocityVbo);
+        glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, sizeof(VelocityVBOLayout));
+        LDEBUG(std::format("Generating Vertex Buffer Object id '{}'", _velocityVbo));
+    }
+
+    if (_speedVbo == 0) {
+        glCreateBuffers(1, &_speedVbo);
+        glVertexArrayVertexBuffer(_vao, 2, _speedVbo, 0, sizeof(SpeedVBOLayout));
+        LDEBUG(std::format("Generating Vertex Buffer Object id '{}'", _speedVbo));
+    }
 
     // Allocate the memory for the buffer (we will want to upload the data quite often)
-    glBindVertexArray(_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+    const unsigned int bufferSize = nAttributesPerPoint() * _nDataPoints * sizeof(float);
     glNamedBufferData(_vbo, bufferSize, nullptr, GL_DYNAMIC_DRAW);
 
-    int offset = 0;
+    const GLsizei stride = static_cast<GLsizei>(nAttributesPerPoint() * sizeof(float));
+    glVertexArrayVertexBuffer(_vao, 0, _vbo, 0, stride);
 
-    offset = bufferVertexAttribute("in_position0", 3, attribsPerPoint, offset);
-    offset = bufferVertexAttribute("in_position1", 3, attribsPerPoint, offset);
+    int offset = 0;
+    offset = bufferVertexAttribute("in_position0", 3, offset, 0);
+    offset = bufferVertexAttribute("in_position1", 3, offset, 0);
 
     if (useSplineInterpolation()) {
-        offset = bufferVertexAttribute("in_positionBefore", 3, attribsPerPoint, offset);
-        offset = bufferVertexAttribute("in_positionAfter", 3, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_positionBefore", 3, offset, 0);
+        offset = bufferVertexAttribute("in_positionAfter", 3, offset, 0);
     }
 
     if (hasColorData()) {
-        offset = bufferVertexAttribute("in_colorParameter0", 1, attribsPerPoint, offset);
-        offset = bufferVertexAttribute("in_colorParameter1", 1, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_colorParameter0", 1, offset, 0);
+        offset = bufferVertexAttribute("in_colorParameter1", 1, offset, 0);
     }
 
     if (hasPointColorData()) {
-        offset = bufferVertexAttribute("in_pointColor0", 3, attribsPerPoint, offset);
-        offset = bufferVertexAttribute("in_pointColor1", 3, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_pointColor0", 3, offset, 0);
+        offset = bufferVertexAttribute("in_pointColor1", 3, offset, 0);
     }
 
     if (hasSizeData()) {
-        offset = bufferVertexAttribute("in_scalingParameter0", 1, attribsPerPoint, offset);
-        offset = bufferVertexAttribute("in_scalingParameter1", 1, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_scalingParameter0", 1, offset, 0);
+        offset = bufferVertexAttribute("in_scalingParameter1", 1, offset, 0);
     }
 
     if (useOrientationData()) {
-        offset = bufferVertexAttribute("in_orientation0", 4, attribsPerPoint, offset);
-        offset = bufferVertexAttribute("in_orientation1", 4, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_orientation0", 4, offset, 0);
+        offset = bufferVertexAttribute("in_orientation1", 4, offset, 0);
     }
 
     if (_hasSpriteTexture) {
-        offset = bufferVertexAttribute("in_textureLayer", 1, attribsPerPoint, offset);
+        offset = bufferVertexAttribute("in_textureLayer", 1, offset, 0);
     }
-
-    glBindVertexArray(0);
 }
 
 void RenderableInterpolatedPoints::updateBufferData() {

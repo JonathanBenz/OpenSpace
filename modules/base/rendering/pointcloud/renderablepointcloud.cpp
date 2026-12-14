@@ -64,16 +64,6 @@ namespace {
         Bottom
     };
 
-    struct VelocityVBOLayout {
-        float vx;
-        float vy;
-        float vz;
-    };
-
-    struct SpeedVBOLayout {
-        float speed;
-    };
-
     constexpr BoolPropertyInfo TextureEnabledInfo = {
         .identifier = "Enabled",
         .name = "Enabled",
@@ -1744,8 +1734,6 @@ void RenderablePointCloud::updateBufferData() {
     std::vector<float> slice = createDataSlice();
 
     int size = static_cast<int>(slice.size());
-
-    glBindVertexArray(_vao);
     glNamedBufferData(_vbo, size * sizeof(float), slice.data(), GL_STATIC_DRAW);
 
     const GLsizei stride = static_cast<GLsizei>(nAttributesPerPoint() * sizeof(float));
@@ -1773,8 +1761,6 @@ void RenderablePointCloud::updateBufferData() {
     if (_hasSpriteTexture) {
         offset = bufferVertexAttribute("in_textureLayer", 1, offset, 0);
     }
-
-    glBindVertexArray(0);
 
     _dataIsDirty = false;
 }
@@ -2099,8 +2085,6 @@ void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& dr
         addVelAndSpeedDataForPoint(entryIndex, velocityResult, speedResult);
     }
 
-    glBindVertexArray(_vao);
-
     // Configure Velocity VBO
     if (useVelocity && !velocityResult.empty()) {
         glNamedBufferData(
@@ -2119,10 +2103,8 @@ void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& dr
             speedResult.size() * sizeof(float),
             speedResult.data(),
             GL_STATIC_DRAW);
-        bufferVertexAttribute("in_speed", 3, 0, 1);
+        bufferVertexAttribute("in_speed", 1, 0, 2);
     }
-
-    glBindVertexArray(0);
 }
 
 bool operator==(const TextureFormat& l, const TextureFormat& r) {

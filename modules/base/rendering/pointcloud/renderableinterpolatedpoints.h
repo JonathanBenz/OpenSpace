@@ -62,7 +62,7 @@ protected:
     int nAttributesPerPoint() const override;
 
     bool useSplineInterpolation() const;
-    bool useVelocity() const;
+    bool useScaleByPointSpeed() const;
 
     /**
      * Create the rendering data for the positions for the point with the given index
@@ -92,6 +92,10 @@ protected:
     void initializeBufferData();
     void updateBufferData() override;
 
+    UniformCache(
+        scaleByPointSpeed, useSpline, interpolationValue
+    ) _uniformCacheInterp;
+
 private:
     bool isAtKnot() const;
     float computeCurrentLowerValue() const;
@@ -112,6 +116,7 @@ private:
         FloatProperty speed;
 
         BoolProperty useSpline;
+        BoolProperty scaleByPointSpeed;
     };
     Interpolation _interpolation;
 
