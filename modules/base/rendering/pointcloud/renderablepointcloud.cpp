@@ -1058,11 +1058,6 @@ void RenderablePointCloud::resolveVelocityIndices() {
                 return v.index;
             }
         }
-
-        LWARNING(std::format(
-            "Could not find the column '{}' in the dataset '{}'.",
-            *columnName, _dataFile.filename().string()
-        ));
         return -1;
     };
 
