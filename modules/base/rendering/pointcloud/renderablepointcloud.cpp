@@ -1722,15 +1722,12 @@ int RenderablePointCloud::bufferVertexAttribute(const std::string& name, GLint n
                                                 int offset, int bindingIndex) const
 {
     const GLint attrib = _program->attributeLocation(name);
-    const GLuint relativeOffset = static_cast<GLuint>(offset * sizeof(float));
-
-    if (attrib == GL_INVALID_INDEX) {
-        return offset + nValues;
+    if (attrib != GL_INVALID_INDEX) {
+        const GLuint relativeOffset = static_cast<GLuint>(offset * sizeof(float));
+        glEnableVertexArrayAttrib(_vao, attrib);
+        glVertexArrayAttribFormat(_vao, attrib, nValues, GL_FLOAT, GL_FALSE, relativeOffset);
+        glVertexArrayAttribBinding(_vao, attrib, bindingIndex);
     }
-
-    glEnableVertexArrayAttrib(_vao, attrib);
-    glVertexArrayAttribFormat(_vao, attrib, nValues, GL_FLOAT, GL_FALSE, relativeOffset);
-    glVertexArrayAttribBinding(_vao, attrib, bindingIndex);
 
     return offset + nValues;
 }
@@ -2069,30 +2066,32 @@ std::vector<float> RenderablePointCloud::createDataSlice() {
 
 void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& drawOrder) const
 {
-    const bool hasVelocity = hasVelocityData();
-    const bool hasSpeed = hasSpeedData();
+    const GLint velocityLocation = glGetAttribLocation(*_program, "in_velocity");
+    const GLint speedLocation = glGetAttribLocation(*_program, "in_speed");
+    const bool useVelocity = velocityLocation >= 0 && hasVelocityData();
+    const bool useSpeed = speedLocation >= 0 && hasSpeedData();
 
     // Guard clause checks against stale attributes
-    if (!hasVelocity) {
-        glDisableVertexArrayAttrib(_vao, _program->attributeLocation("in_velocity"));
+    if (velocityLocation >= 0 && !useVelocity) {
+        glDisableVertexArrayAttrib(_vao, velocityLocation);
     }
 
-    if (!hasSpeed) {
-        glDisableVertexArrayAttrib(_vao, _program->attributeLocation("in_speed"));
+    if (speedLocation >= 0 && !useSpeed) {
+        glDisableVertexArrayAttrib(_vao, speedLocation);
     }
 
     // If none of the additional VBOs are being used, return early. 
-    if (!hasVelocity && !hasSpeed) {
+    if (!useVelocity && !useSpeed) {
         return;
     }
 
     std::vector<float> velocityResult;
     std::vector<float> speedResult;
 
-    if (hasVelocity) {
+    if (useVelocity) {
         velocityResult.reserve(3 * drawOrder.size());
     }
-    if (hasSpeed) {
+    if (useSpeed) {
         speedResult.reserve(drawOrder.size());
     }
 
@@ -2103,7 +2102,7 @@ void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& dr
     glBindVertexArray(_vao);
 
     // Configure Velocity VBO
-    if (!velocityResult.empty()) {
+    if (useVelocity && !velocityResult.empty()) {
         glNamedBufferData(
             _velocityVbo,
             velocityResult.size() * sizeof(float),
@@ -2114,13 +2113,13 @@ void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& dr
     }
 
     // Configure Speed VBO
-    if (!speedResult.empty()) {
+    if (useSpeed && !speedResult.empty()) {
         glNamedBufferData(
             _speedVbo,
             speedResult.size() * sizeof(float),
             speedResult.data(),
             GL_STATIC_DRAW);
-        bufferVertexAttribute("in_speed", 1, 0, 2);
+        bufferVertexAttribute("in_speed", 3, 0, 1);
     }
 
     glBindVertexArray(0);
