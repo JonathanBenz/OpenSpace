@@ -167,7 +167,7 @@ protected:
         std::vector<float>& velocities, std::vector<float>& speeds) const;
 
     std::vector<float> createDataSlice();
-    virtual void configureAdditionalVBOs(std::vector<unsigned int>& drawOrder) const;
+    virtual void configureAdditionalVBOs(const std::vector<unsigned int>& drawOrder);
 
     /**
      * A function that subclasses could override to initialize their own textures to

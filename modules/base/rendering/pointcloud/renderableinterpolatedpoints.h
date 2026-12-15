@@ -89,11 +89,16 @@ protected:
     void addOrientationDataForPoint(unsigned int index,
         std::vector<float>& result) const override;
 
+    void addVelAndSpeedDataForPoint(unsigned int index, std::vector<float>& velocities,
+        std::vector<float>& speeds) const override;
+
     void initializeBufferData();
     void updateBufferData() override;
 
+    void configureAdditionalVBOs(const std::vector<unsigned int>& drawOrder) override;
+
     UniformCache(
-        scaleByPointSpeed, useSpline, interpolationValue
+        scaleByPointSpeed, useSpline, interpolationValue, hasSpeedData, speedRange
     ) _uniformCacheInterp;
 
 private:
@@ -124,6 +129,8 @@ private:
     bool _shouldReinitializeBufferdata = false;
 
     unsigned int _nObjectsInDataset = 0;
+
+    glm::vec2 _speedRange = glm::vec2(0.0f);
 };
 
 } // namespace openspace

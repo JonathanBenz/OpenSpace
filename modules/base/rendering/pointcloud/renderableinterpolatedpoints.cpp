@@ -226,8 +226,8 @@ RenderableInterpolatedPoints::Interpolation::Interpolation()
     , interpolateToEnd(InterpolateToEndInfo)
     , interpolateToStart(InterpolateToStartInfo)
     , speed(InterpolationSpeedInfo)
-    , scaleByPointSpeed(ScaleByPointSpeedInfo)
     , useSpline(UseSplineInfo)
+    , scaleByPointSpeed(ScaleByPointSpeedInfo)
 {
     addProperty(value);
 
@@ -316,11 +316,6 @@ RenderableInterpolatedPoints::RenderableInterpolatedPoints(const Dictionary& dic
         _shouldReinitializeBufferdata = true;
     });
 
-    _interpolation.scaleByPointSpeed.onChange([this]() {
-        _dataIsDirty = true;
-        _shouldReinitializeBufferdata = true;
-    });
-
     _nObjectsInDataset = static_cast<unsigned int>(p.numberOfObjects);
 
     if (_skipFirstDataPoint) {
@@ -374,6 +369,7 @@ void RenderableInterpolatedPoints::initializeShadersAndGlExtras() {
         }
     );
 
+    opengl::updateUniformLocations(*_program, _uniformCacheInterp);
     initializeBufferData();
 }
 
@@ -394,6 +390,8 @@ void RenderableInterpolatedPoints::setExtraUniforms() {
     _program->setUniform(_uniformCacheInterp.interpolationValue, t);
     _program->setUniform(_uniformCacheInterp.useSpline, useSplineInterpolation());
     _program->setUniform(_uniformCacheInterp.scaleByPointSpeed, useScaleByPointSpeed());
+    _program->setUniform(_uniformCacheInterp.hasSpeedData, hasSpeedData());
+    _program->setUniform(_uniformCacheInterp.speedRange, _speedRange);
 }
 
 void RenderableInterpolatedPoints::preUpdate() {
@@ -538,6 +536,51 @@ void RenderableInterpolatedPoints::addOrientationDataForPoint(unsigned int index
     result.push_back(q1.w);
 }
 
+void RenderableInterpolatedPoints::addVelAndSpeedDataForPoint(unsigned int index,
+                                                         std::vector<float>& velocities,
+                                                         std::vector<float>& speeds) const
+{
+    auto [firstIndex, secondIndex] = interpolationIndices(index);
+    const dataloader::Dataset::Entry& e0 = _dataset.entries[firstIndex];
+    const dataloader::Dataset::Entry& e1 = _dataset.entries[secondIndex];
+
+    // Return a value of zero if index is out of bounds, NaN, or -1. Else, read the value.
+    auto readOrZero = [](int idx, const dataloader::Dataset::Entry& e) {
+        if (idx < 0 || static_cast<size_t>(idx) >= e.data.size()) {
+            return 0.f;
+        }
+
+        const float value = e.data[idx];
+        return std::isfinite(value) ? value : 0.f;
+    };
+
+    if (hasVelocityData()) {
+        const glm::dvec3 catalogVelocity0(
+            readOrZero(_velocityIndices[0], e0),
+            readOrZero(_velocityIndices[1], e0),
+            readOrZero(_velocityIndices[2], e0)
+        );
+
+        const glm::dvec3 catalogVelocity1(
+            readOrZero(_velocityIndices[0], e1),
+            readOrZero(_velocityIndices[1], e1),
+            readOrZero(_velocityIndices[2], e1)
+        );
+
+        // Apply the position transform to the catalog velocity in order to get vel value.
+        glm::vec3 velocity(glm::dmat3(_transformationMatrix) * catalogVelocity0);
+        velocities.insert(velocities.end(), { velocity.x, velocity.y, velocity.z });
+
+        velocity = glm::dmat3(_transformationMatrix) * catalogVelocity1;
+        velocities.insert(velocities.end(), { velocity.x, velocity.y, velocity.z });
+    }
+
+    if (hasSpeedData()) {
+        speeds.push_back(readOrZero(_speedIndex, e0));
+        speeds.push_back(readOrZero(_speedIndex, e1));
+    }
+}
+
 void RenderableInterpolatedPoints::initializeBufferData() {
     if (_vao == 0) {
         glCreateVertexArrays(1, &_vao);
@@ -550,13 +593,13 @@ void RenderableInterpolatedPoints::initializeBufferData() {
 
     if (_velocityVbo == 0) {
         glCreateBuffers(1, &_velocityVbo);
-        glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, sizeof(VelocityVBOLayout));
+        glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, 2 * sizeof(VelocityVBOLayout));
         LDEBUG(std::format("Generating Vertex Buffer Object id '{}'", _velocityVbo));
     }
 
     if (_speedVbo == 0) {
         glCreateBuffers(1, &_speedVbo);
-        glVertexArrayVertexBuffer(_vao, 2, _speedVbo, 0, sizeof(SpeedVBOLayout));
+        glVertexArrayVertexBuffer(_vao, 2, _speedVbo, 0, 2 * sizeof(SpeedVBOLayout));
         LDEBUG(std::format("Generating Vertex Buffer Object id '{}'", _speedVbo));
     }
 
@@ -615,6 +658,106 @@ void RenderableInterpolatedPoints::updateBufferData() {
     glNamedBufferSubData(_vbo, 0, slice.size() * sizeof(float), slice.data());
 
     _dataIsDirty = false;
+}
+
+void RenderableInterpolatedPoints::configureAdditionalVBOs(
+                                               const std::vector<unsigned int>& drawOrder)
+{
+    const GLint velocityLocation0 = glGetAttribLocation(*_program, "in_velocity0");
+    const GLint velocityLocation1 = glGetAttribLocation(*_program, "in_velocity1");
+    const bool useVelocity = hasVelocityData() &&
+                             (velocityLocation0 >= 0 ||
+                             velocityLocation1 >= 0);
+
+    const GLint speedsLocation = glGetAttribLocation(*_program, "in_speeds");
+    const bool useSpeed = speedsLocation >= 0 && hasSpeedData();
+
+    // Guard clause checks against stale attributes
+    if (velocityLocation0 >= 0 && !useVelocity) {
+        glDisableVertexArrayAttrib(_vao, velocityLocation0);
+    }
+
+    if (velocityLocation1 >= 0 && !useVelocity) {
+        glDisableVertexArrayAttrib(_vao, velocityLocation1);
+    }
+
+    if (speedsLocation >= 0 && !useSpeed) {
+        glDisableVertexArrayAttrib(_vao, speedsLocation);
+    }
+
+    _speedRange = glm::vec2(0.f);
+
+    // If none of the additional VBOs are being used, return early. 
+    if (!useVelocity && !useSpeed) {
+        return;
+    }
+
+    std::vector<float> velocityResult;
+    std::vector<float> speedResult;
+
+    if (useVelocity) {
+        velocityResult.reserve(6 * drawOrder.size());
+    }
+    if (useSpeed) {
+        speedResult.reserve(2 * drawOrder.size());
+    }
+
+    // Calculate min and max speeds for the vertex shader while adding the vel/speed data
+    float minSpeed = std::numeric_limits<float>::max();
+    float maxSpeed = -std::numeric_limits<float>::max();
+
+    for (unsigned int entryIndex : drawOrder) {
+        const size_t i = hasSpeedData() ? speedResult.size() : velocityResult.size();
+
+        addVelAndSpeedDataForPoint(entryIndex, velocityResult, speedResult);
+
+        float speed = 0.0f;
+        if (hasSpeedData()) {
+            // Using the average between speed0 and speed1 per entry
+            speed = 0.5f * (speedResult[i] + speedResult[i + 1]);
+        }
+        else {
+            const glm::vec3 v0 = glm::make_vec3(&velocityResult[i]);
+            const glm::vec3 v1 = glm::make_vec3(&velocityResult[i + 3]);
+
+            speed = 0.5f * (glm::length(v0) + glm::length(v1));
+        }
+
+        if (std::isfinite(speed)) {
+            minSpeed = std::min(minSpeed, speed);
+            maxSpeed = std::max(maxSpeed, speed);
+        }
+    }
+
+    if (minSpeed <= maxSpeed) {
+        _speedRange = glm::vec2(minSpeed, maxSpeed);
+    }
+
+    // Configure Velocity VBO
+    if (useVelocity && !velocityResult.empty()) {
+        glNamedBufferData(
+            _velocityVbo,
+            velocityResult.size() * sizeof(float),
+            velocityResult.data(),
+            GL_DYNAMIC_DRAW
+        );
+        if (velocityLocation0 >= 0) {
+            bufferVertexAttribute("in_velocity0", 3, 0, 1);
+        }
+        if (velocityLocation1 >= 0) {
+            bufferVertexAttribute("in_velocity1", 3, 3, 1);
+        }
+    }
+
+    // Configure Speed VBO
+    if (useSpeed && !speedResult.empty()) {
+        glNamedBufferData(
+            _speedVbo,
+            speedResult.size() * sizeof(float),
+            speedResult.data(),
+            GL_DYNAMIC_DRAW);
+        bufferVertexAttribute("in_speeds", 2, 0, 2);
+    }
 }
 
 bool RenderableInterpolatedPoints::isAtKnot() const {

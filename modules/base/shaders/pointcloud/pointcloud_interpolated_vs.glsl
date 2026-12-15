@@ -33,6 +33,7 @@ layout(location = 1) in vec3 in_position1;
 layout(location = 2) in vec3 in_positionBefore;
 layout(location = 3) in vec3 in_positionAfter;
 
+// @TODO: (2026-12-15, JonathanBenz) Pack these floats into vec2, lessen attribute count?
 layout(location = 4) in float in_colorParameter0;
 layout(location = 5) in float in_colorParameter1;
 layout(location = 6) in float in_scalingParameter0;
@@ -46,8 +47,9 @@ layout(location = 10) in vec4 in_orientation1; // quaternion
 layout(location = 11) in vec3 in_pointColor0;
 layout(location = 12) in vec3 in_pointColor1;
 
-layout(location = 13) in vec3 in_velocity;
-layout(location = 14) in float in_speed;
+layout(location = 13) in vec3 in_velocity0;
+layout(location = 14) in vec3 in_velocity1;
+layout(location = 15) in vec2 in_speeds; // Attribute limit!
 
 out Data {
   flat float textureLayer;
@@ -59,9 +61,15 @@ out Data {
   flat float speed;
 } out_data;
 
+uniform int useProperMotion;
+uniform float diffTime;
+
 uniform bool useSpline;
-uniform bool scaleByPointSpeed;
 uniform float interpolationValue;
+
+uniform bool scaleByPointSpeed;
+uniform bool hasSpeedData;
+uniform vec2 speedRange;
 
 float interpolateValue(float v0, float v1, float t) {
   const float Epsilon = 1E-7;
@@ -134,12 +142,31 @@ vec4 quaternionSlerp(vec4 a, vec4 b, float t) {
 void main() {
   float t = interpolationValue;
 
+  if (scaleByPointSpeed && speedRange.y > speedRange.x) {
+    // If there are speed data, use scalar speed. Otherwise, use velocity magnitude. 
+    float speed0 = hasSpeedData ? in_speeds.x : length(in_velocity0);
+    float speed1 = hasSpeedData ? in_speeds.y : length(in_velocity1);
+
+    float speed = 0.5 * (speed0 + speed1); // Average Speed between steps
+
+    float normalizedSpeed = clamp(
+      (speed - speedRange.x) / (speedRange.y - speedRange.x),
+      0.0, 1.0
+    );
+
+    // Fastest points will be allowed to arrive 30% earlier than slower points
+    const float MaxTimeReduction = 0.3;
+    float durationFactor = 1.0 - MaxTimeReduction * normalizedSpeed;
+
+    t = smoothstep(0.0, durationFactor, t);
+  }
+
   out_data.colorParameter = interpolateValue(in_colorParameter0, in_colorParameter1, t);
   out_data.pointColor = mix(in_pointColor0, in_pointColor1, t);
   out_data.scalingParameter = interpolateValue(in_scalingParameter0, in_scalingParameter1,
     t);
-  out_data.velocity = in_velocity;
-  out_data.speed = in_speed;
+  out_data.velocity = mix(in_velocity0, in_velocity1, t);
+  out_data.speed = interpolateValue(in_speeds.x, in_speeds.y, t);
 
   vec3 position = mix(in_position0, in_position1, t);
   if (useSpline) {
@@ -152,12 +179,11 @@ void main() {
 
   // @TODO: Only have this active when the data is at Step 0. If the data is interpolated,
   // then proper motion should not affect the points!
-  if (useProperMotion == 1) {
-    // 1000 to get from km/s to m/s
-    dvec3 offsetInParsec = dvec3(in_velocity) * double(diffTime) * 1000.0;
-    vec3 pos = in_position + vec3(offsetInParsec);
-    gl_Position = vec4(pos, 1.0);
-  }
+  //if (useProperMotion == 1) {
+  //  dvec3 offsetInParsec = dvec3(in_velocity) * double(diffTime) * 1000.0;
+  //  vec3 pos = in_position + vec3(offsetInParsec);
+  //  gl_Position = vec4(pos, 1.0);
+  //}
 
   gl_Position = vec4(position, 1.0);
 }

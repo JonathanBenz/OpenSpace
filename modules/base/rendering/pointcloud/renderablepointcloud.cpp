@@ -2050,7 +2050,8 @@ std::vector<float> RenderablePointCloud::createDataSlice() {
     return result;
 }
 
-void RenderablePointCloud::configureAdditionalVBOs(std::vector<unsigned int>& drawOrder) const
+void RenderablePointCloud::configureAdditionalVBOs(
+                                               const std::vector<unsigned int>& drawOrder)
 {
     const GLint velocityLocation = glGetAttribLocation(*_program, "in_velocity");
     const GLint speedLocation = glGetAttribLocation(*_program, "in_speed");
