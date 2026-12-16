@@ -98,7 +98,7 @@ protected:
     void configureAdditionalVBOs(const std::vector<unsigned int>& drawOrder) override;
 
     UniformCache(
-        scaleByPointSpeed, useSpline, interpolationValue, hasSpeedData, speedRange
+        scaleByPointSpeed, useSpline, interpolationValue, reverseInterpolation
     ) _uniformCacheInterp;
 
 private:
@@ -127,10 +127,9 @@ private:
 
     float _prevInterpolationValue = 0.f;
     bool _shouldReinitializeBufferdata = false;
+    bool _reverseInterpolation = false;
 
     unsigned int _nObjectsInDataset = 0;
-
-    glm::vec2 _speedRange = glm::vec2(0.0f);
 };
 
 } // namespace openspace

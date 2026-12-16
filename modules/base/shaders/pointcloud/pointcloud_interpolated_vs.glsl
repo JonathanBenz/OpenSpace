@@ -155,8 +155,8 @@ void main() {
     );
 
     // Fastest points will be allowed to arrive 30% earlier than slower points
-    const float MaxTimeReduction = 0.3;
-    float durationFactor = 1.0 - MaxTimeReduction * normalizedSpeed;
+    const float MaxTimeReduction = 0.9;
+    float durationFactor = 1.0 - MaxTimeReduction * sqrt(normalizedSpeed);
 
     t = smoothstep(0.0, durationFactor, t);
   }
