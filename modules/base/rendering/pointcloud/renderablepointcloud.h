@@ -91,7 +91,7 @@ protected:
 
     virtual void initializeShadersAndGlExtras();
     virtual void deinitializeShaders();
-    virtual void setExtraUniforms();
+    virtual void setExtraUniforms(const RenderData& data);
     virtual void preUpdate();
 
     glm::dvec3 transformedPosition(const dataloader::Dataset::Entry& e) const;
@@ -269,8 +269,10 @@ protected:
         hideOutsideRange, enableMaxSizeControl, aboveRangeColor, useAboveRangeColor,
         belowRangeColor, useBelowRangeColor, hasDvarScaling, dvarScaleFactor,
         enableOutline, outlineColor, outlineWeight, outlineStyle, useCmapOutline,
-        aspectRatioScale, useOrientationData, usePointColor, useProperMotion, diffTime
+        aspectRatioScale, useOrientationData, usePointColor
     ) _uniformCache;
+
+    UniformCache(useProperMotion, diffTime) _properMotionUniforms;
 
     std::filesystem::path _dataFile;
 

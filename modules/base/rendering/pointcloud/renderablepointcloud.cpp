@@ -1148,6 +1148,8 @@ void RenderablePointCloud::initializeShadersAndGlExtras() {
 
     glCreateVertexArrays(1, &_vao);
     glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, sizeof(VelocityVBOLayout));
+
+    opengl::updateUniformLocations(*_program, _properMotionUniforms);
 }
 
 void RenderablePointCloud::deinitializeShaders() {
@@ -1414,7 +1416,18 @@ float RenderablePointCloud::computeDistanceFadeValue(const RenderData& data) con
     return FadeValue * funcValue;
 }
 
-void RenderablePointCloud::setExtraUniforms() {}
+void RenderablePointCloud::setExtraUniforms(const RenderData& data) {
+    _program->setUniform(_properMotionUniforms.useProperMotion,
+                         _dataMapping.usingProperMotion
+    );
+
+    if (_dataMapping.usingProperMotion) {
+        const double epoch = _dataMapping.properMotionEpoch;
+        const double curr = static_cast<double>(data.time.j2000Seconds());
+        const double diffTime = curr - epoch;
+        _program->setUniform(_properMotionUniforms.diffTime,static_cast<float>(diffTime));
+    }
+}
 
 void RenderablePointCloud::renderPoints(const RenderData& data,
                                         const glm::dmat4& modelMatrix,
@@ -1549,15 +1562,7 @@ void RenderablePointCloud::renderPoints(const RenderData& data,
 
     _program->setUniform(_uniformCache.useTextureAlpha, _texture.useAlphaChannel);
 
-    _program->setUniform(_uniformCache.useProperMotion, _dataMapping.usingProperMotion);
-    if (_dataMapping.usingProperMotion) {
-        const double epoch = _dataMapping.properMotionEpoch;
-        const double curr = static_cast<double>(data.time.j2000Seconds());
-        const double diffTime = curr - epoch;
-        _program->setUniform(_uniformCache.diffTime, static_cast<float>(diffTime));
-    }
-
-    setExtraUniforms();
+    setExtraUniforms(data);
 
     glBindVertexArray(_vao);
 
@@ -1707,9 +1712,9 @@ int RenderablePointCloud::bufferVertexAttribute(const std::string& name, GLint n
 {
     const GLint attrib = _program->attributeLocation(name);
     if (attrib != GL_INVALID_INDEX) {
-        const GLuint relativeOffset = static_cast<GLuint>(offset * sizeof(float));
+        const GLuint relOffset = static_cast<GLuint>(offset * sizeof(float));
         glEnableVertexArrayAttrib(_vao, attrib);
-        glVertexArrayAttribFormat(_vao, attrib, nValues, GL_FLOAT, GL_FALSE, relativeOffset);
+        glVertexArrayAttribFormat(_vao, attrib, nValues, GL_FLOAT, GL_FALSE, relOffset);
         glVertexArrayAttribBinding(_vao, attrib, bindingIndex);
     }
 
