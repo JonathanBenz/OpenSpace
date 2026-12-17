@@ -44,6 +44,52 @@ namespace {
 
     constexpr std::string_view _loggerCat = "RenderableInterpolatedPoints";
 
+    struct PointRankedBySpeed {
+        float speed;
+        size_t percentileOffset;
+    };
+
+    void assignSpeedPercentiles(std::vector<PointRankedBySpeed>& points,
+        std::vector<float>& speedResult)
+    {
+        if (points.size() < 2) {
+            return;
+        }
+
+        // Sort only the temporary list so the VBO stays in draw order.
+        std::ranges::sort(points, {}, &PointRankedBySpeed::speed);
+
+        if (points.front().speed == points.back().speed) {
+            return;
+        }
+
+        const float lastRank = static_cast<float>(points.size() - 1);
+        size_t first = 0;
+        while (first < points.size()) {
+            size_t end = first + 1;
+
+            while (end < points.size() && points[end].speed == points[first].speed) {
+                ++end;
+            }
+
+            // Ties share the middle rank. Keep both ends of the timeline exact.
+            float percentile = 0.5f * static_cast<float>(first + end - 1) / lastRank;
+
+            if (first == 0) {
+                percentile = 0.f;
+            }
+            else if (end == points.size()) {
+                percentile = 1.f;
+            }
+
+            for (size_t j = first; j < end; ++j) {
+                speedResult[points[j].percentileOffset] = percentile;
+            }
+
+            first = end;
+        }
+    }
+
     void triggerInterpolation(std::string_view identifier, float v, float d) {
         std::string script = std::format(
             "openspace.setPropertyValueSingle(\"{}\", {}, {})",
@@ -688,15 +734,13 @@ void RenderableInterpolatedPoints::configureAdditionalVBOs(
     const bool useSpeed = speedsLocation >= 0 &&
                    (calculateSpeedPercentiles || hasSpeedData());
 
-    // Guard clause checks against stale attributes
+    // Check against stale attributes
     if (velocityLocation0 >= 0 && !useVelocity) {
         glDisableVertexArrayAttrib(_vao, velocityLocation0);
     }
-
     if (velocityLocation1 >= 0 && !useVelocity) {
         glDisableVertexArrayAttrib(_vao, velocityLocation1);
     }
-
     if (speedsLocation >= 0 && !useSpeed) {
         glDisableVertexArrayAttrib(_vao, speedsLocation);
     }
@@ -706,8 +750,10 @@ void RenderableInterpolatedPoints::configureAdditionalVBOs(
         return;
     }
 
+    // Reserve buffer spaces
     std::vector<float> velocityResult;
     std::vector<float> speedResult;
+    std::vector<PointRankedBySpeed> pointsRankedBySpeed;
 
     if (hasVelocityData()) {
         velocityResult.reserve(6 * drawOrder.size());
@@ -715,65 +761,44 @@ void RenderableInterpolatedPoints::configureAdditionalVBOs(
     if (useSpeed) {
         speedResult.reserve(3 * drawOrder.size());
     }
-
-    // A custom struct to help sort points by their speed value. 
-    struct PointRankedBySpeed {
-        float speed;
-        size_t percentileOffset;
-    };
-    std::vector<PointRankedBySpeed> pointsRankedBySpeed;
-
     if (calculateSpeedPercentiles) {
         pointsRankedBySpeed.reserve(drawOrder.size());
     }
 
-    const auto isValidEndpoint = [this](const dataloader::Dataset::Entry& e) {
-        const glm::vec3& p = e.position;
-
-        // Does the entry have valid cartesian coordinates (XYZ)?
-        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
-        {
-            return false;
-        }
-
-        const auto isValidColumn = [&e](int i) {
-            return i < 0 || (static_cast<size_t>(i) < e.data.size() &&
-                std::isfinite(e.data[i]));
-            };
-
-        // If there is speed data, use it. Otherwise, fallback to using velocity data. 
-        if (hasSpeedData()) {
-            return isValidColumn(_speedIndex) && e.data[_speedIndex] >= 0.f;
-        }
-        return std::ranges::all_of(_velocityIndices, isValidColumn);
-    };
-
+    // Collect velocity and speed data
+    const auto [lower, upper] = interpolationIndices(0);
     for (unsigned int entryIndex : drawOrder) {
-        const size_t i = hasSpeedData() ? speedResult.size() : velocityResult.size();
+        const size_t i = speedResult.size();
+        const size_t velocityOffset = velocityResult.size();
 
         addVelAndSpeedDataForPoint(entryIndex, velocityResult, speedResult);
 
-        float speed = 0.0f;
-        if (hasSpeedData()) {
-            // Using the average between speed0 and speed1 per entry
-            speed = 0.5f * (speedResult[i] + speedResult[i + 1]);
-        }
-        else {
-            const glm::vec3 v0 = glm::make_vec3(&velocityResult[i]);
-            const glm::vec3 v1 = glm::make_vec3(&velocityResult[i + 3]);
-
-            speed = 0.5f * (glm::length(v0) + glm::length(v1));
+        if (!useSpeed) {
+            continue;
         }
 
-        if (std::isfinite(speed)) {
-            minSpeed = std::min(minSpeed, speed);
-            maxSpeed = std::max(maxSpeed, speed);
+        // Convert available velocity data into speed data as a fallback
+        if (!hasSpeedData()) {
+            const float* v = velocityResult.data() + velocityOffset;
+            speedResult.push_back(glm::length(glm::make_vec3(v)));
+            speedResult.push_back(glm::length(glm::make_vec3(v + 3)));
+        }
+
+        // A negative percentile keeps the original timing for unranked points.
+        // An unranked point is an entry that is missing velocity or speed data.
+        speedResult.push_back(-1.0f);
+        if (calculateSpeedPercentiles &&
+            isValidSpeedEndpoint(_dataset.entries[lower + entryIndex]) &&
+            isValidSpeedEndpoint(_dataset.entries[upper + entryIndex]))
+        {
+            const float speed = 0.5f * speedResult[i] + 0.5f * speedResult[i + 1];
+            if (std::isfinite(speed)) {
+                pointsRankedBySpeed.push_back({ speed, i + 2 });
+            }
         }
     }
 
-    if (minSpeed <= maxSpeed) {
-        _speedRange = glm::vec2(minSpeed, maxSpeed);
-    }
+    assignSpeedPercentiles(pointsRankedBySpeed, speedResult);
 
     // Configure Velocity VBO
     if (useVelocity && !velocityResult.empty()) {
@@ -798,7 +823,7 @@ void RenderableInterpolatedPoints::configureAdditionalVBOs(
             speedResult.size() * sizeof(float),
             speedResult.data(),
             GL_DYNAMIC_DRAW);
-        bufferVertexAttribute("in_speeds", 2, 0, 2);
+        bufferVertexAttribute("in_speeds", 3, 0, 2);
     }
 }
 
@@ -838,6 +863,32 @@ RenderableInterpolatedPoints::interpolationIndices(unsigned int index) const
     const size_t upper = size_t(t1Index * _nDataPoints + index);
 
     return std::pair(lower, upper);
+}
+
+bool RenderableInterpolatedPoints::isValidSpeedEndpoint(
+                                                const dataloader::Dataset::Entry& e) const
+{
+    const glm::vec3& p = e.position;
+
+    // Does the entry have valid cartesian coordinates (XYZ)?
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+    {
+        return false;
+    }
+
+    const auto isValidOrUnmapped = [&e](int index) {
+        // Unmapped velocity components are just treated as zero.
+        if (index < 0) {
+            return true;
+        }
+        return static_cast<size_t>(index) < e.data.size() && std::isfinite(e.data[index]);
+    };
+
+    // If there is speed data, use it. Otherwise, fallback to using velocity data. 
+    if (hasSpeedData()) {
+        return isValidOrUnmapped(_speedIndex) && e.data[_speedIndex] >= 0.0f;
+    }
+    return std::ranges::all_of(_velocityIndices, isValidOrUnmapped);
 }
 
 } // namespace openspace

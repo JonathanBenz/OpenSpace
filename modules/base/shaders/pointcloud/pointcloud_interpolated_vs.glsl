@@ -49,7 +49,10 @@ layout(location = 12) in vec3 in_pointColor1;
 
 layout(location = 13) in vec3 in_velocity0;
 layout(location = 14) in vec3 in_velocity1;
-layout(location = 15) in vec2 in_speeds; // Attribute limit!
+
+// Endpoint speeds in xy, and the percentile speed in z.
+layout(location = 15) in vec3 in_speeds; 
+// Attribute limit reached!
 
 out Data {
   flat float textureLayer;
@@ -68,8 +71,7 @@ uniform bool useSpline;
 uniform float interpolationValue;
 
 uniform bool scaleByPointSpeed;
-uniform bool hasSpeedData;
-uniform vec2 speedRange;
+uniform bool reverseInterpolation;
 
 float interpolateValue(float v0, float v1, float t) {
   const float Epsilon = 1E-7;
@@ -142,24 +144,24 @@ vec4 quaternionSlerp(vec4 a, vec4 b, float t) {
 void main() {
   float t = interpolationValue;
 
-  if (scaleByPointSpeed && speedRange.y > speedRange.x) {
-    // If there are speed data, use scalar speed. Otherwise, use velocity magnitude. 
-    float speed0 = hasSpeedData ? in_speeds.x : length(in_velocity0);
-    float speed1 = hasSpeedData ? in_speeds.y : length(in_velocity1);
+  if (scaleByPointSpeed && in_speeds.z >= 0.0) {
+  const float PointTravelFraction = 0.3;
+  const float MaxExponent = 4.0;
 
-    float speed = 0.5 * (speed0 + speed1); // Average Speed between steps
+  float percentile = in_speeds.z;
+  float alpha = reverseInterpolation ? 1.0 - t : t;
 
-    float normalizedSpeed = clamp(
-      (speed - speedRange.x) / (speedRange.y - speedRange.x),
-      0.0, 1.0
-    );
+  // Determine when the point starts and finishes moving
+  float start = (1.0 - percentile) * (1.0 - PointTravelFraction);
+  float end = start + PointTravelFraction;
 
-    // Fastest points will be allowed to arrive 30% earlier than slower points
-    const float MaxTimeReduction = 0.9;
-    float durationFactor = 1.0 - MaxTimeReduction * sqrt(normalizedSpeed);
+  // Determine how the point accelerates and decelerates
+  float exponent = mix(1.0, MaxExponent, percentile);
+  float s = smoothstep(start, end, alpha);
+  float progress = 1.0 - pow(1.0 - s, exponent);
 
-    t = smoothstep(0.0, durationFactor, t);
-  }
+  t = reverseInterpolation ? 1.0 - progress : progress;
+}
 
   out_data.colorParameter = interpolateValue(in_colorParameter0, in_colorParameter1, t);
   out_data.pointColor = mix(in_pointColor0, in_pointColor1, t);

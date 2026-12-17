@@ -106,6 +106,7 @@ private:
     float computeCurrentLowerValue() const;
     float computeCurrentUpperValue() const;
     std::pair<size_t, size_t> interpolationIndices(unsigned int index) const;
+    bool isValidSpeedEndpoint(const dataloader::Dataset::Entry& entry) const;
 
     struct Interpolation : public PropertyOwner {
         Interpolation();
