@@ -301,20 +301,35 @@ RenderableInterpolatedPoints::RenderableInterpolatedPoints(const Dictionary& dic
         );
     }
 
+    _prevInterpolationValue = _interpolation.value;
     _interpolation.value.onChange([this]() {
+        // Has the interp value passed a whole number? e.g., 0.99 -> 1.01
         bool passedAKnot =
             std::ceil(_interpolation.value) != std::ceil(_prevInterpolationValue);
 
+        // Was the previous interp value a whole number? e.g., 0.0, 1.0, 2.0, etc. 
+        bool departingFromAKnot =
+            _prevInterpolationValue == std::floor(_prevInterpolationValue);
+
+        if (departingFromAKnot) {
+            _reverseInterpolation = _interpolation.value < _prevInterpolationValue;
+        }
+
         if (passedAKnot) {
             _dataIsDirty = true;
+            _reverseInterpolation = _interpolation.value < _prevInterpolationValue;
         }
         _prevInterpolationValue = _interpolation.value;
-    });
+        });
 
     _interpolation.useSpline.onChange([this]() {
         _dataIsDirty = true;
         _shouldReinitializeBufferdata = true;
-    });
+        });
+
+    _interpolation.scaleByPointSpeed.onChange([this]() {
+        _dataIsDirty = true;
+        });
 
     _nObjectsInDataset = static_cast<unsigned int>(p.numberOfObjects);
 
@@ -392,6 +407,7 @@ void RenderableInterpolatedPoints::setExtraUniforms() {
     _program->setUniform(_uniformCacheInterp.scaleByPointSpeed, useScaleByPointSpeed());
     _program->setUniform(_uniformCacheInterp.hasSpeedData, hasSpeedData());
     _program->setUniform(_uniformCacheInterp.speedRange, _speedRange);
+    _program->setUniform(_uniformCacheInterp.reverseInterpolation, _reverseInterpolation);
 }
 
 void RenderableInterpolatedPoints::preUpdate() {

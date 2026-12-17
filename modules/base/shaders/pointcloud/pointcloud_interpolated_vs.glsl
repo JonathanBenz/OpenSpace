@@ -68,6 +68,7 @@ uniform bool useSpline;
 uniform float interpolationValue;
 
 uniform bool scaleByPointSpeed;
+uniform bool reverseInterpolation;
 uniform bool hasSpeedData;
 uniform vec2 speedRange;
 
@@ -138,28 +139,46 @@ vec4 quaternionSlerp(vec4 a, vec4 b, float t) {
   return length(result) > 0.0 ? normalize(result) : vec4(0.0, 0.0, 0.0, 1.0);
 }
 
+float bezierEase(float u, float middle) {
+  float v = 1.0 - u;
+
+  return u * u * (
+    6.0 * middle * v * v +
+    4.0 * u * v +
+    u * u
+  );
+}
 
 void main() {
   float t = interpolationValue;
 
   if (scaleByPointSpeed && speedRange.y > speedRange.x) {
-    // If there are speed data, use scalar speed. Otherwise, use velocity magnitude. 
-    float speed0 = hasSpeedData ? in_speeds.x : length(in_velocity0);
-    float speed1 = hasSpeedData ? in_speeds.y : length(in_velocity1);
+  float speed0 = hasSpeedData ? in_speeds.x : length(in_velocity0);
+  float speed1 = hasSpeedData ? in_speeds.y : length(in_velocity1);
 
-    float speed = 0.5 * (speed0 + speed1); // Average Speed between steps
+  float speed = 0.5 * (speed0 + speed1);
 
-    float normalizedSpeed = clamp(
-      (speed - speedRange.x) / (speedRange.y - speedRange.x),
-      0.0, 1.0
-    );
+  float normalizedSpeed = clamp(
+    (speed - speedRange.x) / (speedRange.y - speedRange.x),
+    0.0, 1.0
+  );
 
-    // Fastest points will be allowed to arrive 30% earlier than slower points
-    const float MaxTimeReduction = 0.3;
-    float durationFactor = 1.0 - MaxTimeReduction * normalizedSpeed;
+  const float MaxTimeReduction = 0.3;
+  const float MaxExponent = 64.0;
 
-    t = smoothstep(0.0, durationFactor, t);
-  }
+  float durationFactor = 1.0 - MaxTimeReduction * normalizedSpeed;
+  float exponent = mix(1.0, MaxExponent, normalizedSpeed);
+
+  // Calculate elapsed time in the direction of travel
+  float elapsed = reverseInterpolation ? 1.0 - t : t;
+
+  // Apply dynamic easing
+  float progress = smoothstep(0.0, durationFactor, elapsed);
+  float remaining = pow(1.0 - progress, exponent);
+
+  // Convert back to the original interpolation direction
+  t = reverseInterpolation ? remaining : 1.0 - remaining;
+}
 
   out_data.colorParameter = interpolateValue(in_colorParameter0, in_colorParameter1, t);
   out_data.pointColor = mix(in_pointColor0, in_pointColor1, t);
