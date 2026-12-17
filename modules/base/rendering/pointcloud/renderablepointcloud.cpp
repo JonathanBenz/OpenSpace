@@ -1032,8 +1032,6 @@ void RenderablePointCloud::resolvePointColorIndices() {
 
 void RenderablePointCloud::resolveVelocityIndices() {
     std::ranges::fill(_velocityIndices, -1);
-    _speedIndex = -1;
-
     if (_dataset.isEmpty()) {
         return;
     }
@@ -1054,7 +1052,6 @@ void RenderablePointCloud::resolveVelocityIndices() {
     _velocityIndices[0] = resolveColumn(_dataMapping.vxColumnName);
     _velocityIndices[1] = resolveColumn(_dataMapping.vyColumnName);
     _velocityIndices[2] = resolveColumn(_dataMapping.vzColumnName);
-    _speedIndex = resolveColumn(_dataMapping.speedColumnName);
 }
 
 void RenderablePointCloud::onFilePropertyChanged() {
@@ -1127,7 +1124,6 @@ void RenderablePointCloud::deinitializeGL() {
     glDeleteVertexArrays(1, &_vao);
     glDeleteBuffers(1, &_vbo);
     glDeleteBuffers(1, &_velocityVbo);
-    glDeleteBuffers(1, &_speedVbo);
 
     deinitializeShaders();
 
@@ -1149,11 +1145,9 @@ void RenderablePointCloud::initializeShadersAndGlExtras() {
 
     glCreateBuffers(1, &_vbo);
     glCreateBuffers(1, &_velocityVbo);
-    glCreateBuffers(1, &_speedVbo);
 
     glCreateVertexArrays(1, &_vao);
     glVertexArrayVertexBuffer(_vao, 1, _velocityVbo, 0, sizeof(VelocityVBOLayout));
-    glVertexArrayVertexBuffer(_vao, 2, _speedVbo, 0, sizeof(SpeedVBOLayout));
 }
 
 void RenderablePointCloud::deinitializeShaders() {
@@ -1842,11 +1836,6 @@ bool RenderablePointCloud::hasVelocityData() const
            _velocityIndices[2] > -1;
 }
 
-bool RenderablePointCloud::hasSpeedData() const
-{
-    return _speedIndex > -1;
-}
-
 bool RenderablePointCloud::hasMultiTextureData() const {
     // What datavar is the texture, if any
     const int textureIdIndex = _dataset.textureDataIndex;
@@ -1922,9 +1911,8 @@ void RenderablePointCloud::addOrientationDataForPoint(unsigned int index,
     result.push_back(q.w);
 }
 
-void RenderablePointCloud::addVelAndSpeedDataForPoint(unsigned int index,
-                                                      std::vector<float>& velocities,
-                                                      std::vector<float>& speeds) const
+void RenderablePointCloud::addVelocityDataForPoint(unsigned int index,
+                                                   std::vector<float>& velocities) const
 {
     const dataloader::Dataset::Entry& e = _dataset.entries[index];
 
@@ -1948,10 +1936,6 @@ void RenderablePointCloud::addVelAndSpeedDataForPoint(unsigned int index,
         // Apply the position transform to the catalog velocity in order to get vel value.
         const glm::vec3 velocity(glm::dmat3(_transformationMatrix) * catalogVelocity);
         velocities.insert(velocities.end(), { velocity.x, velocity.y, velocity.z });
-    }
-
-    if (hasSpeedData()) {
-        speeds.push_back(readOrZero(_speedIndex));
     }
 }
 
@@ -2054,36 +2038,24 @@ void RenderablePointCloud::configureAdditionalVBOs(
                                                const std::vector<unsigned int>& drawOrder)
 {
     const GLint velocityLocation = glGetAttribLocation(*_program, "in_velocity");
-    const GLint speedLocation = glGetAttribLocation(*_program, "in_speed");
     const bool useVelocity = velocityLocation >= 0 && hasVelocityData();
-    const bool useSpeed = speedLocation >= 0 && hasSpeedData();
 
     // Guard clause checks against stale attributes
     if (velocityLocation >= 0 && !useVelocity) {
         glDisableVertexArrayAttrib(_vao, velocityLocation);
     }
 
-    if (speedLocation >= 0 && !useSpeed) {
-        glDisableVertexArrayAttrib(_vao, speedLocation);
-    }
-
-    // If none of the additional VBOs are being used, return early. 
-    if (!useVelocity && !useSpeed) {
+    if (!useVelocity) {
         return;
     }
 
     std::vector<float> velocityResult;
-    std::vector<float> speedResult;
-
     if (useVelocity) {
         velocityResult.reserve(3 * drawOrder.size());
     }
-    if (useSpeed) {
-        speedResult.reserve(drawOrder.size());
-    }
 
     for (unsigned int entryIndex : drawOrder) {
-        addVelAndSpeedDataForPoint(entryIndex, velocityResult, speedResult);
+        addVelocityDataForPoint(entryIndex, velocityResult);
     }
 
     // Configure Velocity VBO
@@ -2095,16 +2067,6 @@ void RenderablePointCloud::configureAdditionalVBOs(
             GL_STATIC_DRAW
         );
         bufferVertexAttribute("in_velocity", 3, 0, 1);
-    }
-
-    // Configure Speed VBO
-    if (useSpeed && !speedResult.empty()) {
-        glNamedBufferData(
-            _speedVbo,
-            speedResult.size() * sizeof(float),
-            speedResult.data(),
-            GL_STATIC_DRAW);
-        bufferVertexAttribute("in_speed", 1, 0, 2);
     }
 }
 

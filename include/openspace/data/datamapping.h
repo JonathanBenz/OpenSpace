@@ -56,7 +56,6 @@ struct DataMapping {
     std::optional<std::string> vxColumnName;
     std::optional<std::string> vyColumnName;
     std::optional<std::string> vzColumnName;
-    std::optional<std::string> speedColumnName;
 
     std::optional<std::string> nameColumn;
     std::optional<std::string> textureColumn;

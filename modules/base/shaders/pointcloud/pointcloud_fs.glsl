@@ -32,7 +32,6 @@ in Data {
   flat float screenSpaceDepth;
   flat vec4 positionViewSpace;
   flat vec3 velocity;
-  flat float speed;
 } in_data;
 
 uniform float opacity;

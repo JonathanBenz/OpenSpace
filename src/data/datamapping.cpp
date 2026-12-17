@@ -129,9 +129,6 @@ namespace {
         // Specifies the column name for the z velocity.
         std::optional<std::string> vz;
 
-        // Specifies the column name for the speed.
-        std::optional<std::string> speed;
-
         // Specifies the column name for the optional name column. Not valid for SPECK
         // files, where the name is given by the comment at the end of each line.
         std::optional<std::string> name;
@@ -197,7 +194,6 @@ DataMapping DataMapping::createFromDictionary(const Dictionary& dictionary) {
         .vxColumnName = p.vx,
         .vyColumnName = p.vy,
         .vzColumnName = p.vz,
-        .speedColumnName = p.speed,
         .nameColumn = p.name,
         .textureColumn = p.textureColumn,
         .textureMap = p.textureMapFile,
@@ -239,7 +235,6 @@ bool DataMapping::checkIfAllProvidedColumnsExist(
     hasAll &= checkColumnIsOk(vxColumnName, "Vx");
     hasAll &= checkColumnIsOk(vyColumnName, "Vy");
     hasAll &= checkColumnIsOk(vzColumnName, "Vz");
-    hasAll &= checkColumnIsOk(speedColumnName, "Speed");
     hasAll &= checkColumnIsOk(nameColumn, "Name");
     hasAll &= checkColumnIsOk(textureColumn, "Texture");
     return hasAll;
@@ -257,14 +252,13 @@ std::string generateHashString(const DataMapping& dm) {
     unsigned int excludeColumnsHash = hashCRC32(a);
 
     return std::format(
-        "DM|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "DM|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         dm.xColumnName.value_or(""),
         dm.yColumnName.value_or(""),
         dm.zColumnName.value_or(""),
         dm.vxColumnName.value_or(""),
         dm.vyColumnName.value_or(""),
         dm.vzColumnName.value_or(""),
-        dm.speedColumnName.value_or(""),
         dm.nameColumn.value_or(""),
         dm.textureColumn.value_or(""),
         dm.missingDataValue.has_value() ? to_string(*dm.missingDataValue) : "",

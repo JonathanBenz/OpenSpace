@@ -33,7 +33,6 @@ layout(location = 3) in float in_scalingParameter;
 layout(location = 4) in vec4 in_orientation; // quaternion
 layout(location = 5) in vec3 in_pointColor;
 layout(location = 6) in vec3 in_velocity;
-layout(location = 7) in float in_speed;
 
 out Data {
   flat float textureLayer;
@@ -42,7 +41,6 @@ out Data {
   flat float scalingParameter;
   flat vec4 orientation; // quaternion
   flat vec3 velocity;
-  flat float speed;
 } out_data;
 
 uniform int useProperMotion;
@@ -56,7 +54,6 @@ void main() {
   out_data.scalingParameter = in_scalingParameter;
   out_data.orientation = in_orientation;
   out_data.velocity = in_velocity;
-  out_data.speed = in_speed;
 
   if (useProperMotion == 1) {
     // 1000 to get from km/s to m/s
