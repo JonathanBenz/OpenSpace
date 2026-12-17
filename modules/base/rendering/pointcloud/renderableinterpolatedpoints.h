@@ -62,7 +62,6 @@ protected:
     int nAttributesPerPoint() const override;
 
     bool useSplineInterpolation() const;
-    bool useScaleByPointSpeed() const;
 
     /**
      * Create the rendering data for the positions for the point with the given index
@@ -89,24 +88,14 @@ protected:
     void addOrientationDataForPoint(unsigned int index,
         std::vector<float>& result) const override;
 
-    void addVelAndSpeedDataForPoint(unsigned int index, std::vector<float>& velocities,
-        std::vector<float>& speeds) const override;
-
     void initializeBufferData();
     void updateBufferData() override;
-
-    void configureAdditionalVBOs(const std::vector<unsigned int>& drawOrder) override;
-
-    UniformCache(
-        scaleByPointSpeed, useSpline, interpolationValue, reverseInterpolation
-    ) _uniformCacheInterp;
 
 private:
     bool isAtKnot() const;
     float computeCurrentLowerValue() const;
     float computeCurrentUpperValue() const;
     std::pair<size_t, size_t> interpolationIndices(unsigned int index) const;
-    bool isValidSpeedEndpoint(const dataloader::Dataset::Entry& entry) const;
 
     struct Interpolation : public PropertyOwner {
         Interpolation();
@@ -122,13 +111,11 @@ private:
         FloatProperty speed;
 
         BoolProperty useSpline;
-        BoolProperty scaleByPointSpeed;
     };
     Interpolation _interpolation;
 
     float _prevInterpolationValue = 0.f;
     bool _shouldReinitializeBufferdata = false;
-    bool _reverseInterpolation = false;
 
     unsigned int _nObjectsInDataset = 0;
 };
